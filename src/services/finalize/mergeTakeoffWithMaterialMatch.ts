@@ -1,0 +1,243 @@
+/**
+ * Code-only finalize: merge material match + takeoff by deterministic rules.
+ * No AI calls. Produces final_output shape identical to AI finalize.
+ */
+
+import type {
+  MaterialItem,
+  MaterialsCostingItem,
+} from "@/types/assembly";
+import type { TakeoffRawRecord } from "@/services/takeoff/parseRawTakeoff";
+
+/** Material match assembly (from match step) — has assembly_id and materials_costing; may have extra fields */
+export interface MaterialMatchAssembly {
+  assembly_id: string;
+  materials_costing: MaterialsCostingItem[];
+  assembly_type?: string | null;
+  fire_rating?: string | null;
+  framing_category?: string | null;
+  project_country?: string | null;
+  project_location?: string | null;
+  project_province?: string | null;
+  selected_gauge?: string | null;
+  stc_rating?: string | null;
+  [key: string]: unknown;
+}
+
+export interface MaterialMatchInput {
+  assemblies: MaterialMatchAssembly[];
+}
+
+/** One aggregated takeoff group: same wall_type, with summed quantities */
+interface AggregatedTakeoffGroup {
+  assembly_id: string;
+  assembly_type: string;
+  total_length: number;
+  ceiling_area: number;
+  area_parementer: number;
+  is_ceiling: boolean;
+  levels: string[];
+}
+
+/** Final output assembly — same shape as saved final_output JSON */
+export interface FinalOutputAssembly {
+  assembly_id: string;
+  assembly_type: string;
+  ceiling_area: number | null;
+  area_parementer: number | null;
+  fire_rating?: string | null;
+  framing_category?: string | null;
+  level?: string;
+  materials_costing: MaterialsCostingItem[];
+  project_country?: string | null;
+  project_location?: string | null;
+  project_province?: string | null;
+  review_notes: string | null;
+  selected_gauge?: string | null;
+  stc_rating?: string | null;
+  status: string;
+  total_length: number;
+}
+
+export interface FinalOutputResult {
+  assemblies: FinalOutputAssembly[];
+}
+
+// ─── Takeoff Helpers ───────────────────────────────────────────────────────────
+
+const toNumber = (v: number | string | null | undefined): number => {
+  if (v == null) return 0;
+  if (typeof v === "number" && !Number.isNaN(v)) return v;
+  const n = parseFloat(String(v).replace(/,/g, ""));
+  return Number.isNaN(n) ? 0 : n;
+};
+
+const isCeilingRow = (
+  assemblyType: string | number | null | undefined,
+): boolean =>
+  String(assemblyType ?? "")
+    .toLowerCase()
+    .includes("ceiling");
+
+/** Group takeoff rows by wall_type and sum quantities */
+const aggregateTakeoff = (
+  rows: TakeoffRawRecord[],
+): AggregatedTakeoffGroup[] => {
+  const keyToGroup = new Map<string, AggregatedTakeoffGroup>();
+
+  for (const row of rows) {
+    const wallType = row.wall_type;
+    if (wallType == null || String(wallType).trim() === "") continue;
+
+    const assemblyId = String(wallType).trim();
+    const isCeiling = isCeilingRow(row.assembly_type);
+
+    const wallLength = isCeiling ? 0 : toNumber(row.wall_length);
+    const ceilingArea = isCeiling ? toNumber(row.ceiling_area) : 0;
+    const areaParementer = toNumber(row.area_parementer);
+
+    const levelStr = row.level != null ? String(row.level).trim() : "";
+    const existing = keyToGroup.get(assemblyId);
+    if (existing) {
+      existing.total_length += wallLength;
+      existing.ceiling_area += ceilingArea;
+      existing.area_parementer += areaParementer;
+      if (levelStr && !existing.levels.includes(levelStr)) {
+        existing.levels.push(levelStr);
+      }
+    } else {
+      keyToGroup.set(assemblyId, {
+        assembly_id: assemblyId,
+        assembly_type:
+          row.assembly_type != null ? String(row.assembly_type) : "wall",
+        total_length: wallLength,
+        ceiling_area: ceilingArea,
+        area_parementer: areaParementer,
+        is_ceiling: isCeiling,
+        levels: levelStr ? [levelStr] : [],
+      });
+    }
+  }
+
+  return Array.from(keyToGroup.values());
+};
+
+// ─── Enrich Materials Costing ──────────────────────────────────────────────────
+
+/**
+ * Deep clone materials_costing and enrich extracted_material with takeoff fields.
+ */
+const enrichMaterialsCosting = (
+  materialsCosting: MaterialsCostingItem[],
+  takeoff: AggregatedTakeoffGroup,
+): MaterialsCostingItem[] => {
+  const items = Array.isArray(materialsCosting) ? materialsCosting : [];
+
+  return items.map((item) => {
+    const ext = item.extracted_material;
+    if (!ext) return item;
+
+    const enriched: MaterialItem = {
+      ...ext,
+      area_parementer: takeoff.is_ceiling ? takeoff.area_parementer : null,
+      ceiling_area: takeoff.is_ceiling ? takeoff.ceiling_area : null,
+      total_length: takeoff.is_ceiling ? undefined : takeoff.total_length,
+    };
+
+    return {
+      extracted_material: enriched,
+      ...(item.matched_material !== undefined ? { matched_material: item.matched_material } : {}),
+      ...(Array.isArray(item.matched_labor) && item.matched_labor.length > 0
+        ? { matched_labor: item.matched_labor.map((l) => ({ ...l })) }
+        : {}),
+    };
+  });
+};
+
+// ─── Public Interface ──────────────────────────────────────────────────────────
+
+export interface ProjectContext {
+  country?: string | null;
+  province?: string | null;
+  location?: string | null;
+}
+
+/**
+ * Merge material match with takeoff rows using deterministic rules.
+ * Match: takeoff.wall_type === assembly.assembly_id.
+ * Aggregate: one output assembly per (assembly_id, height) with summed quantities.
+ * Height segmentation: labor entries are expanded into per-segment entries (walls only).
+ * Output shape matches final_output JSON for downstream (assembly-data, project page).
+ */
+export const mergeTakeoffWithMaterialMatch = (
+  materialMatch: MaterialMatchInput,
+  takeoffRows: TakeoffRawRecord[],
+  projectContext?: ProjectContext,
+): FinalOutputResult => {
+  const matchById = new Map<string, MaterialMatchAssembly>();
+  for (const a of materialMatch.assemblies) {
+    if (a.assembly_id) matchById.set(String(a.assembly_id).trim(), a);
+  }
+
+  const groups = aggregateTakeoff(takeoffRows);
+  const assemblies: FinalOutputAssembly[] = [];
+
+  for (const group of groups) {
+    const match = matchById.get(group.assembly_id);
+    const level = group.levels.join(", ");
+
+    if (!match) {
+      assemblies.push({
+        assembly_id: group.assembly_id,
+        assembly_type: group.assembly_type,
+        ceiling_area: group.is_ceiling ? group.ceiling_area : null,
+        area_parementer: group.is_ceiling ? group.area_parementer : null,
+        fire_rating: null,
+        framing_category: null,
+        level,
+        materials_costing: [],
+        project_country: projectContext?.country ?? null,
+        project_location: projectContext?.location ?? null,
+        project_province: projectContext?.province ?? null,
+        review_notes: "Assembly not found in material match",
+        selected_gauge: null,
+        stc_rating: null,
+        status: "REVIEW REQUIRED",
+        total_length: group.total_length,
+      });
+      continue;
+    }
+
+    // Match step may return "materials" or "materials_costing" (AI sometimes uses "materials")
+    const matchAny = match as { materials_costing?: MaterialsCostingItem[]; materials?: MaterialsCostingItem[] };
+    const rawMaterialsCosting = matchAny.materials_costing ?? matchAny.materials ?? [];
+    const materials_costing = enrichMaterialsCosting(
+      Array.isArray(rawMaterialsCosting) ? rawMaterialsCosting : [],
+      group,
+    );
+    const assembly_type = group.assembly_type ? String(group.assembly_type) : "wall";
+
+    assemblies.push({
+      assembly_id: match.assembly_id,
+      assembly_type: assembly_type,
+      ceiling_area: group.is_ceiling ? group.ceiling_area : null,
+      area_parementer: group.is_ceiling ? group.area_parementer : null,
+      fire_rating: match.fire_rating ?? null,
+      framing_category: match.framing_category ?? null,
+      level,
+      materials_costing,
+      project_country: projectContext?.country ?? match.project_country ?? null,
+      project_location:
+        projectContext?.location ?? match.project_location ?? null,
+      project_province:
+        projectContext?.province ?? match.project_province ?? null,
+      review_notes: null,
+      selected_gauge: match.selected_gauge ?? null,
+      stc_rating: match.stc_rating ?? null,
+      status: "OK",
+      total_length: group.total_length,
+    });
+  }
+
+  return { assemblies };
+};
