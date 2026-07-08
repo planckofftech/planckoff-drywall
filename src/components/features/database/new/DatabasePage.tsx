@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { Database, Hammer, Layers, Upload, Plus, Trash2 } from 'lucide-react';
+import { Database, Hammer, Layers, Upload, Plus, Trash2, Table } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/shadcn/tabs';
 import { MaterialDatabaseTab } from './MaterialDatabaseTab';
 import { LabourDatabaseTab } from './LabourDatabaseTab';
@@ -9,10 +9,13 @@ import { AssemblyBunchTab } from './AssemblyBunchTab';
 import { DatabaseUploadModal } from './DatabaseUploadModal';
 import { ItemFormSheet } from './ItemFormSheet';
 import { TrashSheet } from './TrashSheet';
+import { FinalLoadTableTab } from './FinalLoadTableTab';
+import { SpecificationQuestionsTab } from './SpecificationQuestionsTab';
 
-type TabId = 'materials' | 'labour' | 'assembly-bunches';
+type TabId = 'materials' | 'labour' | 'assembly-bunches' | 'Final load Table' | 'Specification Question ';
+type DbTabId = 'materials' | 'labour' | 'assembly-bunches';
 
-const ADD_BUTTON_LABELS: Record<TabId, string> = {
+const ADD_BUTTON_LABELS: Record<DbTabId, string> = {
   materials: 'Add Material',
   labour: 'Add Labour',
   'assembly-bunches': 'Add Assembly Item',
@@ -25,7 +28,7 @@ export function DatabasePage() {
   const [isTrashOpen, setIsTrashOpen] = useState(false);
 
   // Per-tab refresh keys — incremented individually after a single-item save
-  const [tabKeys, setTabKeys] = useState<Record<TabId, number>>({
+  const [tabKeys, setTabKeys] = useState<Record<DbTabId, number>>({
     materials: 0,
     labour: 0,
     'assembly-bunches': 0,
@@ -42,7 +45,9 @@ export function DatabasePage() {
 
   // Single-item add: refresh only the active tab
   function handleItemSaved() {
-    setTabKeys((prev) => ({ ...prev, [activeTab]: prev[activeTab] + 1 }));
+    if (activeTab !== 'Final load Table' && activeTab !== 'Specification Question ') {
+      setTabKeys((prev) => ({ ...prev, [activeTab]: prev[activeTab] + 1 }));
+    }
     setIsAddOpen(false);
   }
 
@@ -85,31 +90,47 @@ export function DatabasePage() {
                   <Layers className="w-3 h-3" />
                   Assembly Bunches
                 </TabsTrigger>
+                <TabsTrigger
+                  value="Final load Table"
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-sm text-slate-600 hover:text-slate-900 transition-colors"
+                >
+                  <Table className="w-3 h-3" />
+                  Final load Table
+                </TabsTrigger>
+                <TabsTrigger
+                  value="Specification Question "
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-sm text-slate-600 hover:text-slate-900 transition-colors"
+                >
+                  <Table className="w-3 h-3" />
+                  Specification Question 
+                </TabsTrigger>
               </TabsList>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  onClick={() => setIsAddOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition-colors shadow-sm"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  {ADD_BUTTON_LABELS[activeTab]}
-                </button>
-                <button
-                  onClick={() => setUploadOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-colors shadow-sm"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Import Data
-                </button>
-                <button
-                  onClick={() => setIsTrashOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-colors shadow-sm"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Trash
-                </button>
-              </div>
+              {activeTab !== 'Final load Table' && activeTab !== 'Specification Question ' && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => setIsAddOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition-colors shadow-sm"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {ADD_BUTTON_LABELS[activeTab]}
+                  </button>
+                  <button
+                    onClick={() => setUploadOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-colors shadow-sm"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Import Data
+                  </button>
+                  <button
+                    onClick={() => setIsTrashOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-colors shadow-sm"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Trash
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -126,14 +147,22 @@ export function DatabasePage() {
         <TabsContent forceMount value="assembly-bunches" className="flex-1 overflow-hidden mt-0 data-[state=inactive]:hidden">
           <AssemblyBunchTab key={`assembly-${tabKeys['assembly-bunches']}`} isActive={activeTab === 'assembly-bunches'} />
         </TabsContent>
+        <TabsContent forceMount value="Final load Table" className="flex-1 overflow-hidden mt-0 data-[state=inactive]:hidden">
+          <FinalLoadTableTab isActive={activeTab === 'Final load Table'} />
+        </TabsContent>
+        <TabsContent forceMount value="Specification Question " className="flex-1 overflow-hidden mt-0 data-[state=inactive]:hidden">
+          <SpecificationQuestionsTab isActive={activeTab === 'Specification Question '} />
+        </TabsContent>
       </Tabs>
 
-      <ItemFormSheet
-        activeTab={activeTab}
-        isOpen={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
-        onSaved={handleItemSaved}
-      />
+      {activeTab !== 'Final load Table' && activeTab !== 'Specification Question ' && (
+        <ItemFormSheet
+          activeTab={activeTab as DbTabId}
+          isOpen={isAddOpen}
+          onClose={() => setIsAddOpen(false)}
+          onSaved={handleItemSaved}
+        />
+      )}
 
       <DatabaseUploadModal
         open={uploadOpen}
@@ -141,12 +170,14 @@ export function DatabasePage() {
         onSuccess={handleImportSuccess}
       />
 
-      <TrashSheet
-        activeTab={activeTab}
-        isOpen={isTrashOpen}
-        onClose={() => setIsTrashOpen(false)}
-        onRestored={() => setTabKeys((prev) => ({ ...prev, [activeTab]: prev[activeTab] + 1 }))}
-      />
+      {activeTab !== 'Final load Table' && activeTab !== 'Specification Question ' && (
+        <TrashSheet
+          activeTab={activeTab as DbTabId}
+          isOpen={isTrashOpen}
+          onClose={() => setIsTrashOpen(false)}
+          onRestored={() => setTabKeys((prev) => ({ ...prev, [activeTab as DbTabId]: prev[activeTab as DbTabId] + 1 }))}
+        />
+      )}
     </>
   );
 }

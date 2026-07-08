@@ -32,7 +32,10 @@ export async function GET(request: NextRequest) {
     const token = getSessionToken(request.cookies);
 
     if (!token) {
-      return invalidSessionResponse();
+      // No token means no session exists (guest user). This is a normal state, not an error.
+      return NextResponse.json<SessionResponse>({
+        valid: false,
+      });
     }
 
     const resolvedSession = await resolveSessionFromToken(token, {

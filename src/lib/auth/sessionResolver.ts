@@ -44,7 +44,12 @@ export async function resolveSessionFromToken(
 ): Promise<ResolvedSession | null> {
   const { data: session, error } = await findSessionByToken(token);
 
-  if (error || !session) {
+  if (error) {
+    console.error('Database error in findSessionByToken:', error);
+    throw new Error(`Database error validating session: ${error.message}`);
+  }
+
+  if (!session) {
     return null;
   }
 
