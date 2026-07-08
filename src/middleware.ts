@@ -15,6 +15,7 @@ const PUBLIC_PATHS = [
   '/set-password',
   '/api/auth/login',
   '/api/auth/logout',
+  '/api/auth/session',
   '/api/team/set-password',
 ];
 
