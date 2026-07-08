@@ -6,7 +6,27 @@ import path from 'path';
 import * as XLSX from 'xlsx';
 import { supabaseAdmin } from '@/lib/supabase/server';
 
-const EXCEL_PATH = 'c:\\Users\\navad\\Planckoff\\PlanckOff Software - Documents\\Drywall\\Final load table.xlsx';
+function getExcelPath(): string {
+  // 1. Environment variable override (if configured)
+  if (process.env.EXCEL_PATH) {
+    return process.env.EXCEL_PATH;
+  }
+
+  // 2. Look in project's public folder (highly recommended for production deployments)
+  const projectPublicPath = path.join(process.cwd(), 'public', 'Final load table.xlsx');
+  if (fs.existsSync(projectPublicPath)) {
+    return projectPublicPath;
+  }
+
+  // 3. Look in a documents folder at the project root
+  const projectDocsPath = path.join(process.cwd(), 'documents', 'Final load table.xlsx');
+  if (fs.existsSync(projectDocsPath)) {
+    return projectDocsPath;
+  }
+
+  // 4. Default fallback to local development path
+  return 'c:\\Users\\navad\\Planckoff\\PlanckOff Software - Documents\\Drywall\\Final load table.xlsx';
+}
 
 interface ExcelColumn {
   id: string;
@@ -137,11 +157,12 @@ function parseWorksheet(worksheet: XLSX.WorkSheet): ParsedSheet {
 
 export const GET = withAuth(async (request: NextRequest) => {
   try {
-    if (!fs.existsSync(EXCEL_PATH)) {
-      return errorResponse(`Excel file not found at path: ${EXCEL_PATH}`, 404);
+    const excelPath = getExcelPath();
+    if (!fs.existsSync(excelPath)) {
+      return errorResponse(`Excel file not found at path: ${excelPath}`, 404);
     }
 
-    const fileBuffer = fs.readFileSync(EXCEL_PATH);
+    const fileBuffer = fs.readFileSync(excelPath);
     const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
 
     const sheetsData: Record<string, ParsedSheet> = {};
@@ -169,7 +190,7 @@ export const GET = withAuth(async (request: NextRequest) => {
     return successResponse({
       sheetNames: workbook.SheetNames,
       sheets: sheetsData,
-      filePath: EXCEL_PATH,
+      filePath: excelPath,
       syncedData,
       syncedDataCount,
     });

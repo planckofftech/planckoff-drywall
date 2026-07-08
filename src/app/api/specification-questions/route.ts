@@ -5,7 +5,27 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 
-const DOCX_PATH = 'c:\\Users\\navad\\Planckoff\\PlanckOff Software - Documents\\Drywall\\Specification Question Bank.docx';
+function getDocxPath(): string {
+  // 1. Environment variable override (if configured)
+  if (process.env.DOCX_PATH) {
+    return process.env.DOCX_PATH;
+  }
+
+  // 2. Look in project's public folder (highly recommended for production deployments)
+  const projectPublicPath = path.join(process.cwd(), 'public', 'Specification Question Bank.docx');
+  if (fs.existsSync(projectPublicPath)) {
+    return projectPublicPath;
+  }
+
+  // 3. Look in a documents folder at the project root
+  const projectDocsPath = path.join(process.cwd(), 'documents', 'Specification Question Bank.docx');
+  if (fs.existsSync(projectDocsPath)) {
+    return projectDocsPath;
+  }
+
+  // 4. Default fallback to local development path
+  return 'c:\\Users\\navad\\Planckoff\\PlanckOff Software - Documents\\Drywall\\Specification Question Bank.docx';
+}
 
 interface DocxParagraph {
   type: 'paragraph';
@@ -184,11 +204,12 @@ function parseDocxXml(xml: string): DocxElement[] {
 
 export const GET = withAuth(async (request: NextRequest) => {
   try {
-    if (!fs.existsSync(DOCX_PATH)) {
-      return errorResponse(`DOCX file not found at path: ${DOCX_PATH}`, 404);
+    const docxPath = getDocxPath();
+    if (!fs.existsSync(docxPath)) {
+      return errorResponse(`DOCX file not found at path: ${docxPath}`, 404);
     }
 
-    const fileBuffer = fs.readFileSync(DOCX_PATH);
+    const fileBuffer = fs.readFileSync(docxPath);
     const files = unzipBuffer(fileBuffer);
     const documentFile = files.find(f => f.name === 'word/document.xml');
 
@@ -200,7 +221,7 @@ export const GET = withAuth(async (request: NextRequest) => {
     const elements = parseDocxXml(xmlContent);
 
     return successResponse({
-      filePath: DOCX_PATH,
+      filePath: docxPath,
       elements,
     });
   } catch (error: any) {
