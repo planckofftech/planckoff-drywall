@@ -6,7 +6,8 @@
     "dev": "next dev -p 4000",
     "build": "next build",
     "start": "next start -p 4000",
-    "lint": "next lint"
+    "lint": "next lint",
+    "import-spec-question-bank": "tsx scripts/import-spec-question-bank.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.17",
@@ -42,6 +43,7 @@
     "@types/react-dom": "^18.2.0",
     "@types/uuid": "^10.0.0",
     "dotenv": "^16.4.7",
+    "tsx": "^4.23.0",
     "typescript": "~5.8.2"
   }
 }
