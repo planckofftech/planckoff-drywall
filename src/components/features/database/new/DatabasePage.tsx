@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { Database, Hammer, Layers, Upload, Plus, Trash2, Table } from 'lucide-react';
+import { Database, Hammer, Layers, Upload, Plus, Trash2, Table, NotebookText } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/shadcn/tabs';
 import { MaterialDatabaseTab } from './MaterialDatabaseTab';
 import { LabourDatabaseTab } from './LabourDatabaseTab';
@@ -101,7 +101,7 @@ export function DatabasePage() {
                   value="Specification Question "
                   className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-sm text-slate-600 hover:text-slate-900 transition-colors"
                 >
-                  <Table className="w-3 h-3" />
+                  <NotebookText className="w-3 h-3" />
                   Specification Question 
                 </TabsTrigger>
               </TabsList>

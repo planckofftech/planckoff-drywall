@@ -736,7 +736,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
 
             {/* Document Editor Bottom Toolbar */}
             {isEditing && (
-              <div className="mt-12 pt-6 border-t border-slate-200 flex flex-wrap gap-2 justify-center bg-slate-50 p-4 rounded-xl border border-dashed border-slate-300">
+              <div className="mt-12 pt-6 border-t border-slate-200 flex flex-wrap gap-2 justify-center bg-slate-50 p-4 rounded-xl border border-dashed">
                 <button
                   onClick={() => addParagraph(false)}
                   className="flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold hover:bg-slate-100 text-slate-700"
