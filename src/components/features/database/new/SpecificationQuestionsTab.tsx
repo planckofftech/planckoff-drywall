@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  FileText, 
-  RefreshCw, 
-  Search, 
+import {
+  FileText,
+  RefreshCw,
+  Search,
   AlertTriangle,
   Edit3,
   Save,
@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import autoTable, { type HookData } from 'jspdf-autotable';
 
 interface SpecificationQuestionsTabProps {
   isActive: boolean;
@@ -39,20 +39,26 @@ interface DocxTable {
 
 type DocxElement = DocxParagraph | DocxTable;
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
 export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTabProps) {
   const toast = useToast();
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [data, setData] = useState<{
     filePath: string;
     elements: DocxElement[];
   } | null>(null);
-  
+
   const [elements, setElements] = useState<DocxElement[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Fetch the parsed DOCX content or load from cache
+  // Fetch the specification data (saved edits if present, else the original
+  // DOCX from Supabase Storage) or load from local cache.
   const loadDocxData = async (forceReset = false) => {
     if (!forceReset) {
       const cached = localStorage.getItem('spec_questions_data');
@@ -73,7 +79,10 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
 
     setLoading(true);
     try {
-      const response = await fetch('/api/specification-questions');
+      const endpoint = forceReset
+        ? '/api/specification-questions?source=docx'
+        : '/api/specification-questions';
+      const response = await fetch(endpoint);
       if (!response.ok) {
         throw new Error(await response.text() || 'Failed to fetch specification questions');
       }
@@ -88,9 +97,9 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
           toast.success('Reset document to original file content!');
         }
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error(error);
-      toast.error(error.message || 'Error reading local Word document. Verify path exists.');
+      toast.error(getErrorMessage(error, 'Error loading the Specification Question Bank.'));
     } finally {
       setLoading(false);
     }
@@ -102,14 +111,32 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
     }
   }, [isActive]);
 
-  // Save draft to localStorage
-  const handleSave = () => {
+  // Persist edits to Supabase (spec_question_bank), then refresh local cache
+  const handleSave = async () => {
     if (!data) return;
-    const updated = { ...data, elements };
-    setData(updated);
-    localStorage.setItem('spec_questions_data', JSON.stringify(updated));
-    setIsEditing(false);
-    toast.success('Changes saved successfully!');
+    setSaving(true);
+    try {
+      const response = await fetch('/api/specification-questions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ elements }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.success) {
+        throw new Error(json.error || 'Failed to save changes');
+      }
+
+      const updated = { ...data, elements };
+      setData(updated);
+      localStorage.setItem('spec_questions_data', JSON.stringify(updated));
+      setIsEditing(false);
+      toast.success('Changes saved to Supabase successfully!');
+    } catch (error: unknown) {
+      console.error(error);
+      toast.error(getErrorMessage(error, 'Failed to save changes to Supabase.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   // Cancel edit mode
@@ -124,14 +151,14 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
   // Search text highlighter
   const highlightText = (text: string, search: string) => {
     if (!search.trim()) return text;
-    
+
     const escapedSearch = search.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
     const regex = new RegExp(`(${escapedSearch})`, 'gi');
     const parts = text.split(regex);
-    
+
     return (
       <>
-        {parts.map((part, i) => 
+        {parts.map((part, i) =>
           part.toLowerCase() === search.toLowerCase() ? (
             <mark key={i} className="bg-amber-100 text-amber-900 font-medium px-0.5 rounded">
               {part}
@@ -191,10 +218,9 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
   const addTable = () => {
     const newEl: DocxTable = {
       type: 'table',
-      headers: ['Header 1', 'Header 2'],
+      headers: ['Topic', 'Pin-point Question'],
       rows: [
-        ['Row 1 Cell 1', 'Row 1 Cell 2'],
-        ['Row 2 Cell 1', 'Row 2 Cell 2']
+        ['New topic', 'New pin-point question...'],
       ],
     };
     setElements((prev) => [...prev, newEl]);
@@ -266,7 +292,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
   // Export elements to PDF file
   const handleExportPDF = () => {
     if (elements.length === 0) return;
-    
+
     setLoading(true);
     try {
       const doc = new jsPDF({
@@ -327,7 +353,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
           } else {
             doc.setFont('Helvetica', 'normal');
             doc.setFontSize(10);
-            
+
             // Wrap text to fit page
             const lines = doc.splitTextToSize(el.text, contentWidth);
             lines.forEach((line: string) => {
@@ -354,8 +380,8 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
             styles: { fontSize: 8, font: 'Helvetica' },
             headStyles: { fillColor: [51, 65, 85], textColor: [255, 255, 255] },
             theme: 'striped',
-            didDrawPage: (data: any) => {
-              yOffset = data.cursor.y + 8;
+            didDrawPage: (data: HookData) => {
+              yOffset = (data.cursor?.y ?? yOffset) + 8;
             }
           });
         }
@@ -365,7 +391,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
       window.open(pdfUrl, '_blank');
       doc.save('Specification_Question_Bank.pdf');
       toast.success('Successfully exported Question Bank PDF!');
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error(e);
       toast.error('Failed to export PDF.');
     } finally {
@@ -404,7 +430,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
       link.click();
       URL.revokeObjectURL(url);
       toast.success('Successfully exported Text file!');
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error(e);
       toast.error('Failed to export Text.');
     }
@@ -413,7 +439,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
   // Filter elements based on search query
   const filteredElements = useMemo(() => {
     if (!searchQuery.trim()) return elements;
-    
+
     const query = searchQuery.toLowerCase();
     return elements.filter((el) => {
       if (el.type === 'paragraph') {
@@ -464,15 +490,15 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
             <>
               <button
                 onClick={handleSave}
-                disabled={loading}
+                disabled={loading || saving}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition-colors shadow-sm disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                Save Changes
+                {saving ? 'Saving...' : 'Save Changes'}
               </button>
               <button
                 onClick={handleCancel}
-                disabled={loading}
+                disabled={loading || saving}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-colors shadow-sm disabled:opacity-50"
               >
                 <X className="w-3.5 h-3.5" />
@@ -531,7 +557,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
               <button
                 onClick={() => loadDocxData(true)}
                 disabled={loading}
-                title="Reset to original docx file"
+                title="Reset to the original document in Supabase Storage"
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-colors shadow-sm disabled:opacity-50"
               >
                 <Undo className="w-3.5 h-3.5" />
@@ -543,14 +569,14 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
       </div>
 
       {/* Main document viewer */}
-      <div className="flex-1 overflow-auto p-6 flex flex-col items-center">
+      <div className="flex-1 overflow-auto p-6">
         {loading ? (
           <div className="h-96 flex items-center justify-center flex-col gap-3">
             <RefreshCw className="w-8 h-8 text-slate-400 animate-spin" />
             <p className="text-sm text-slate-500 font-medium animate-pulse">Processing document actions...</p>
           </div>
         ) : elements.length === 0 ? (
-          <div className="h-96 w-full max-w-4xl flex items-center justify-center flex-col gap-3 text-center bg-white border border-dashed border-slate-300 rounded-xl p-8 shadow-sm self-center">
+          <div className="h-96 w-full flex items-center justify-center flex-col gap-3 text-center bg-white border border-dashed border-slate-300 rounded-xl p-8 shadow-sm">
             <FileText className="w-12 h-12 text-slate-300" />
             <div>
               <p className="text-base font-semibold text-slate-700">Question Bank not loaded</p>
@@ -563,15 +589,15 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
             </button>
           </div>
         ) : filteredElements.length === 0 ? (
-          <div className="h-96 w-full max-w-4xl flex items-center justify-center flex-col gap-2 text-center bg-white border border-slate-200 rounded-xl p-8 shadow-sm self-center">
+          <div className="h-96 w-full flex items-center justify-center flex-col gap-2 text-center bg-white border border-slate-200 rounded-xl p-8 shadow-sm">
             <AlertTriangle className="w-8 h-8 text-amber-500" />
             <p className="text-sm font-semibold text-slate-700">No matching search results</p>
             <p className="text-xs text-slate-500">Try adjusting your search keywords.</p>
           </div>
         ) : (
-          /* Styled "paper sheet" document container */
-          <div className="w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-md p-8 md:p-12 min-h-full overflow-y-auto font-sans leading-relaxed text-slate-800 relative">
-            
+          /* Styled "paper sheet" document container — full width of the content area */
+          <div className="w-full bg-white border border-slate-200 rounded-xl shadow-md p-8 md:p-12 min-h-full overflow-x-auto font-sans leading-relaxed text-slate-800 relative">
+
             {/* Subtle header watermark */}
             <div className="absolute top-4 right-6 text-[10px] text-slate-400 font-mono tracking-widest uppercase flex items-center gap-1.5 select-none pointer-events-none">
               <FileText className="w-3 h-3" /> Planckoff Spec Viewer {isEditing && <span className="text-amber-600 font-bold ml-1">• EDIT MODE</span>}
@@ -583,7 +609,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
 
                 return (
                   <div key={index} className={`group relative ${isEditing ? 'p-3 border border-slate-200 border-dashed rounded-lg bg-slate-50/50 hover:bg-slate-50' : ''}`}>
-                    
+
                     {/* Element Control Overlay in Edit Mode */}
                     {isEditing && (
                       <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
@@ -631,7 +657,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
                         </div>
                       ) : el.isHeading ? (
                         <h3 className={
-                          el.headingLevel === 1 
+                          el.headingLevel === 1
                             ? 'text-2xl font-bold text-slate-900 border-b border-slate-200 pb-2 mt-8 mb-4'
                             : el.headingLevel === 2
                             ? 'text-xl font-bold text-slate-800 mt-6 mb-3'
@@ -645,7 +671,7 @@ export function SpecificationQuestionsTab({ isActive }: SpecificationQuestionsTa
                         </p>
                       )
                     ) : el.type === 'table' ? (
-                      <div className="my-6 border border-slate-200 rounded-lg overflow-x-auto shadow-sm bg-white pr-2">
+                      <div className="my-6 border border-slate-200 rounded-lg overflow-x-auto shadow-sm bg-white">
                         {isEditing && (
                           <div className="p-2 border-b border-slate-200 flex items-center justify-between bg-slate-50 text-[10px] text-slate-400 font-bold tracking-wider">
                             <span>TABLE ELEMENT</span>
